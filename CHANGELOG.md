@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A Workflow's phases are read from its script only when the script is in this session's folder and at most 256 kB; anything else is skipped with a note in the diagnostics.
+
 ## 0.2.3
 
 - A finished workflow agent whose transcript file can't be read now says so, instead of "Nothing in its transcript yet". A starting one still shows nothing yet, since its file may not be written.
