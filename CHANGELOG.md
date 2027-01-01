@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- CI pins its actions to commit SHAs and Claude Code to 2.1.341, and runs the tests on the minimum supported build (2.1.295), the pin and the latest build; a failure on the latest build does not block.
+
 ## 0.2.3
 
 - A finished workflow agent whose transcript file can't be read now says so, instead of "Nothing in its transcript yet". A starting one still shows nothing yet, since its file may not be written.
