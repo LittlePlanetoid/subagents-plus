@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The live writing and thinking line of each agent is scrubbed of secrets, including one split across two streamed chunks.
+
 ## 0.2.3
 
 - A finished workflow agent whose transcript file can't be read now says so, instead of "Nothing in its transcript yet". A starting one still shows nothing yet, since its file may not be written.
