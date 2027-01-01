@@ -161,6 +161,8 @@ async function seedWorkflow($: any, on: any, opts: { remote?: boolean } = {}) {
     if (META[f]) return { value: META[f] }
     throw new Error('missing')
   })
+  on('session.info', async () => ({ value: { transcriptPath: '/runs.jsonl' } }))
+  on('fs.stat', async (_$: unknown, e: { path: string }) => ({ value: { kind: e.path === '/runs' ? 'dir' : 'file', size: SCRIPT.length, mtimeMs: 0, isLink: false, realPath: e.path } }))
   on('agent.list', async () => ({ value: [] }))
   on('ui.open', async () => ({ value: { isPlaced: true } }))
   on('session.usage', async () => ({ value: { cost: { usd: 0.5 } } }))

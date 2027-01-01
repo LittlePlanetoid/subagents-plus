@@ -1,4 +1,4 @@
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 
 import { parseNotification, parsePhases, parseTranscript } from './workflow'
 
@@ -54,4 +54,27 @@ test('a workflow agent transcript reads as its task, then replies with their too
   expect(msgs[1]!.tools[1]!.isError).toBe(true)
   expect(msgs[1]!.text).toBe('Exports: a, b.')
   expect(JSON.stringify(msgs)).not.toContain('please map it')
+})
+
+test("a run's script is read only from the session's folder, and not when large", async ($, on) => {
+  const clock = mock.clock(on, { now: 1_800_000_000_000 } as never)
+  const session = '/home/u/.claude/projects/-repo/s1'
+  const script = `export const meta = { name: 'probe', description: 'x', phases: [ { title: 'Scan' } ] }`
+  const files: Record<string, number> = { [`${session}/probe.js`]: script.length, '/etc/probe.js': script.length, [`${session}-evil/probe.js`]: script.length, [`${session}/big.js`]: 300_000 }
+  const paths = [`${session}/probe.js`, '/etc/probe.js', `${session}/../../../../../../etc/probe.js`, `${session}-evil/probe.js`, `${session}/big.js`]
+  const reads: string[] = []
+  on('session.info', async () => ({ value: { transcriptPath: `${session}.jsonl` } }))
+  on('fs.stat', async (_$: unknown, e: { path: string }) => {
+    // What resolve answers: the path with `..` folded.
+    const realPath = e.path.split('/').reduce((out: string[], p) => (p === '..' ? out.slice(0, -1) : [...out, p]), []).join('/') || '/'
+    if (realPath === session) return { value: { kind: 'dir', size: 0, mtimeMs: 0, isLink: false, version: 1, realPath } }
+    if (!(realPath in files)) throw new Error(`stat ${e.path} failed: ENOENT`)
+    return { value: { kind: 'file', size: files[realPath]!, mtimeMs: 0, isLink: false, version: 1, realPath } }
+  })
+  on('fs.read', async (_$: unknown, e: { path: string }) => { reads.push(e.path); return { value: script } })
+  let run = 0
+  on('tool.call', async () => ({ result: { status: 'async_launched', taskId: `task-${run}`, runId: `wf_${run}`, workflowName: 'probe', transcriptDir: `${session}/subagents`, scriptPath: paths[run++] } }))
+  for (const _ of paths) await $.tool.call({ tool: 'Workflow', tool_use_id: `toolu_${run}`, script } as never)
+  await clock.advance(450)
+  expect(reads).toEqual([`${session}/probe.js`])
 })

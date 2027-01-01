@@ -149,9 +149,18 @@ async function learnPhases($: EngineInterface, session: Session, now: number) {
   }
 }
 
+/** A run's phases, from its script: read only from this session's folder, where the engine keeps it, and only when small. */
 async function readPhases($: EngineInterface, key: string, scriptPath: string) {
   try {
-    const phases = parsePhases(String(await $.fs.read(scriptPath)))
+    // The path comes from a tool result: hold where it lands, links and `..` resolved, to the folder.
+    const { transcriptPath, platform } = await $.session.info()
+    if (!transcriptPath) return note('phases', 'no session folder, script not read')
+    const root = (await $.fs.stat(transcriptPath.replace(/\.jsonl$/, ''), { resolve: true })).realPath
+    const file = await $.fs.stat(scriptPath, { resolve: true })
+    const sep = platform === 'windows' ? '\\' : '/'
+    if (!root || !file.realPath?.startsWith(root.replace(/[\\/]$/, '') + sep)) return note('phases', 'script outside the session folder, not read')
+    if (file.kind !== 'file' || file.size > 256 * 1024) return note('phases', 'script not a file or over 256 kB, not read')
+    const phases = parsePhases(String(await $.fs.read(file.realPath)))
     if (phases.length) push({ t: 'run-update', epoch, at: await $.clock.now(), lane: MAIN, key, patch: { phases } })
   } catch (err) { note('phases', err) }
 }
