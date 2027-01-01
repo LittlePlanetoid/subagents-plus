@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Secret masking also covers `Authorization` headers (Bearer and Basic), headers and JSON pairs named with a secret word, passwords in URLs and short keys with a known prefix (`sk-`, `gh*_`, `xox*-`, `AKIA`). Its patterns now run in linear time, so a long tool input can no longer stall the pane.
+
 ## 0.2.3
 
 - A finished workflow agent whose transcript file can't be read now says so, instead of "Nothing in its transcript yet". A starting one still shows nothing yet, since its file may not be written.
