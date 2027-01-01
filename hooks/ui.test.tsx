@@ -279,3 +279,51 @@ test("a workflow agent without a transcript file says it can't be read once it h
   expect(await ui.find({ text: /can't be read/ })).toBeDefined()
   noIds(await allText(ui))
 })
+
+test("a secret the model streams is scrubbed from the agent's live line", async ($, on) => {
+  // Each secret is split across two chunks; the second is a long run cut past the point the first chunk alone is scrubbed.
+  const steps = [
+    { chunks: ['Reading the config, API_KEY=sk-test-12345', '67890abcdef1234 is set'], shown: 'is set' },
+    { chunks: ['Token sk-test-1234567890abcdef1234', 'wxyz5678 found'], shown: 'found' },
+    // Past 480 characters the kept tail is cut inside PASSWORD, which must not leave its value unnamed.
+    { chunks: [`Saw PASSWORD=${'a'.repeat(465)} ok then`], shown: 'ok then' },
+  ]
+  let chunks: string[] = []
+  on('turn.step', async function* (_$, e) {
+    for (const text of chunks) yield { kind: 'text', index: 0, text } as never
+    return { turnId: e.turnId, index: e.index, answer: chunks.join(''), toolUses: [] } as never
+  })
+  const clock = await seed($, on)
+  const ui = await $.ui.mount({ plugin: 'subagents-plus', surface: 'desktop', component: 'Pane', requestId: 'subagents', props: PANE_PROPS as never })
+  for (const [i, step] of steps.entries()) {
+    chunks = step.chunks
+    const stream = $.turn.step({ turnId: `s${i}`, index: 0, model: 'claude-sonnet-5-5', messageCount: 1, agentId: AGENT } as never)
+    for await (const _ of stream) { /* drain */ }
+    await clock.advance(450)
+    const text = await allText(ui)
+    expect(text).toContain(step.shown)
+    expect(text).not.toMatch(/sk-test|67890abcdef|wxyz5678|aaaaaaaaaa/)
+  }
+})
+
+test('a secret split across a flush is still scrubbed from the live line', async ($, on) => {
+  let release = () => {}
+  const held = new Promise<void>(r => { release = r })
+  on('turn.step', async function* (_$, e) {
+    yield { kind: 'text', index: 0, text: 'Setting API_KEY=' } as never
+    await held
+    yield { kind: 'text', index: 0, text: 'hunter2pass now' } as never
+    return { turnId: e.turnId, index: e.index, answer: '', toolUses: [] } as never
+  })
+  const clock = await seed($, on)
+  const ui = await $.ui.mount({ plugin: 'subagents-plus', surface: 'desktop', component: 'Pane', requestId: 'subagents', props: PANE_PROPS as never })
+  const it = $.turn.step({ turnId: 'f1', index: 0, model: 'claude-sonnet-5-5', messageCount: 1, agentId: AGENT } as never)[Symbol.asyncIterator]()
+  await it.next()
+  await clock.advance(450)
+  release()
+  while (!(await it.next()).done) { /* drain */ }
+  await clock.advance(450)
+  const text = await allText(ui)
+  expect(text).toContain('Setting API_KEY=…')
+  expect(text).not.toContain('hunter2pass')
+})

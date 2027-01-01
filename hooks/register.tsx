@@ -4,7 +4,7 @@ import type { EngineInterface, Register, Timer } from 'claude-code'
 import type { Lane, Session, UiState } from '../types'
 import type { Ev } from './events'
 import { MAIN, runKey, usageOf } from './events'
-import { clip, sanitize, tildeHome } from './format'
+import { clip, sanitize, scrubSecrets, tildeHome } from './format'
 import { classify, summarize } from './kinds'
 import { axisEnd, pxWidth, SVG_ELEMENT_MAX } from './layout'
 import { emptySession, isLive, planBatch, reconcileEvents, reduceLane, reduceSession } from './model'
@@ -51,6 +51,8 @@ let lastFullscreen: boolean | undefined
 const axisEnds = new Map<string, number>()
 /** The newest streamed text per lane, folded into the next flush as one `say` event each. */
 const saying = new Map<string, { kind: 'text' | 'thinking' | 'tool'; text: string; at: number }>()
+/** The unscrubbed tail of each lane's step, kept across flushes so a secret split by one is still scrubbed whole; never shown. */
+const tails = new Map<string, { kind: 'text' | 'thinking'; raw: string }>()
 const memo = new Map<string, Picture>()
 const builds = new Map<string, { shape: string; at: number; built: number }>()
 /** How often each workflow agent's meta.json has been looked for. */
@@ -577,14 +579,19 @@ export const register: Register = (on, options) => {
         if (step.done) { r = step.value; break }
         const c = step.value
         if (c.kind === 'text' || c.kind === 'thinking') {
-          const prev = saying.get(lane)
-          const text = (prev && prev.kind === c.kind ? prev.text : '') + c.text
-          saying.set(lane, { kind: c.kind, text: tildeHome(text.slice(-240)), at: Date.now() })
+          const prev = tails.get(lane)
+          const joined = (prev?.kind === c.kind ? prev.raw : '') + c.text
+          // Cut at a word start: a secret's name chopped off would leave its value unmatched.
+          const raw = joined.length > 480 ? joined.slice(-480).replace(/^\S*/, '') : joined
+          tails.set(lane, { kind: c.kind, raw })
+          saying.set(lane, { kind: c.kind, text: scrubSecrets(tildeHome(raw)).slice(-240), at: Date.now() })
         } else if (c.kind === 'tool') {
+          tails.delete(lane)
           saying.set(lane, { kind: 'tool', text: c.name, at: Date.now() })
         }
         yield c
       }
+      tails.delete(lane)
       push({ t: 'step-end', epoch, at: await $.clock.now(), lane, turnId: e.turnId, index: e.index, usage: r.usage ? usageOf(r.usage) : undefined })
       return r
     })
