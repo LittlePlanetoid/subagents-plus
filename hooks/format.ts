@@ -12,16 +12,34 @@ export function sanitize(s: string): string {
 }
 
 const SECRET_WORDS = '(?:key|token|secret|password|auth)'
-const FLAG_SECRET = new RegExp(`(--[A-Za-z0-9-]*${SECRET_WORDS}[A-Za-z0-9-]*)(?:\\s+|=)(\\S+)`, 'gi')
-const ASSIGN_SECRET = new RegExp(`\\b([A-Za-z0-9_]*${SECRET_WORDS}[A-Za-z0-9_]*)=("[^"]*"|'[^']*'|\\S*)`, 'gi')
+const SECRET_RE = new RegExp(SECRET_WORDS, 'i')
+// A secret word in the middle of a name pattern backtracks badly on long runs: find the word with a lazy
+// lookahead here, or match the name plainly and test it in the callback below.
+const FLAG_SECRET = new RegExp(`(?<![A-Za-z0-9-])(--(?=[A-Za-z0-9-]*?${SECRET_WORDS})[A-Za-z0-9-]*)(?:\\s+|=)(\\S+)`, 'gi')
+const ASSIGN_SECRET = new RegExp(`\\b(?=[A-Za-z0-9_]*?${SECRET_WORDS})([A-Za-z0-9_]+)=("[^"]*"|'[^']*'|\\S*)`, 'gi')
+const QUOTED_SECRET = /((["'])[\w-]+\2\s*:\s*)(["'])(?:\\.|(?!\3)[^\\])*\3/g
+// Header-shaped `Name: value` is common in prose, so only values with letters and digits count.
+const HEADER_SECRET = new RegExp(`(?<![\\w-])((?=[A-Za-z0-9-]*?${SECRET_WORDS})[A-Za-z0-9-]+:[ \\t]*)([^\\s'"]+)`, 'gi')
+const BEARER = /\b(Bearer\s+)([A-Za-z0-9._~+/=-]+)/gi
+const BASIC = /\b(Authorization:\s*Basic\s+)[A-Za-z0-9+/=]+/gi
+const URL_USERINFO = /\/\/[^\s/@:]+:[^\s/]+@/g
+// Known key prefixes catch keys too short for LONG_RUN; a bare 16-char run would also hit shas and ids.
+const KEY_PREFIX = /\b(?:sk-|gh[pousr]_|xox[a-z]-|AKIA)[A-Za-z0-9_-]{12,}/g
 const LONG_RUN = /[A-Za-z0-9_\-+/=]{24,}/g
+const opaque = (v: string) => /[A-Za-z]/.test(v) && /[0-9]/.test(v)
 
-/** Replace likely secrets (named assignments, flags, long opaque runs) with an ellipsis. */
+/** Replace likely secrets (named assignments, flags, quoted pairs, headers, URL passwords, known key prefixes, long opaque runs) with an ellipsis. */
 export function scrubSecrets(s: string): string {
   return String(s ?? '')
+    .replace(URL_USERINFO, '//…@')
+    .replace(BEARER, (m, pre, v) => (opaque(v) ? `${pre}…` : m))
+    .replace(BASIC, '$1…')
     .replace(FLAG_SECRET, '$1=…')
     .replace(ASSIGN_SECRET, '$1=…')
-    .replace(LONG_RUN, (run) => (/[A-Za-z]/.test(run) && /[0-9]/.test(run) ? '…' : run))
+    .replace(QUOTED_SECRET, (m, pre, _q, q) => (SECRET_RE.test(pre) ? `${pre}${q}…${q}` : m))
+    .replace(HEADER_SECRET, (m, pre, v) => (opaque(v) ? `${pre}…` : m))
+    .replace(KEY_PREFIX, '…')
+    .replace(LONG_RUN, (run) => (opaque(run) ? '…' : run))
 }
 
 const HOME = /(?:\/Users|\/home)\/[^/\s'"]+(?=\/|\s|$)|C:\\Users\\[^\\\s'"]+/g

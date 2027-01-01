@@ -90,6 +90,53 @@ test('scrubSecrets', async () => {
   expect(scrubSecrets('plain text 12345')).toBe('plain text 12345')
 })
 
+// [input, expected]; all secrets are fake.
+const SCRUB_CASES: [string, string][] = [
+  ['Authorization: Bearer abc123fake456', 'Authorization: Bearer …'],
+  ["curl -H 'X-Api-Key: fake9key8value' https://x.io", "curl -H 'X-Api-Key: …' https://x.io"],
+  ['{"api_key": "fakevalue123"}', '{"api_key": "…"}'],
+  ['{"token":"fakevalue123"}', '{"token":"…"}'],
+  ['git clone https://user:fakepass1@host/x', 'git clone https://…@host/x'],
+  ['run with sk-fake1234abcd5678 now', 'run with … now'],
+  ['push ghp_fake1234abcd5678', 'push …'],
+  ['aws AKIAFAKE1234ABCD5678', 'aws …'],
+  ['push gho_fake1234abcd5678', 'push …'],
+  ['{"token": "a\\"b"}', '{"token": "…"}'],
+  ['AUTH=Bearer abc123def', 'AUTH=… …'],
+  ['git clone https://user:fake@pass1@host/x', 'git clone https://…@host/x'],
+  ['Accept:x,X-Api-Key:abc1', 'Accept:x,X-Api-Key:…'],
+  ['Authorization: Basic dXNlcjpwYXNz', 'Authorization: Basic …'],
+  ['curl https://x.io/?a=1&token=abc123', 'curl https://x.io/?a=1&token=…'],
+  // Normal dev text stays as is.
+  ['Fix the login bug and run the tests again.', 'Fix the login bug and run the tests again.'],
+  ['git show 3f2a9c1e5b7d', 'git show 3f2a9c1e5b7d'],
+  ['hooks/auth/token_store.ts:42', 'hooks/auth/token_store.ts:42'],
+  ['tokens: 1234', 'tokens: 1234'],
+  ['max_tokens: abc1', 'max_tokens: abc1'],
+  ['auth: fix the login flow', 'auth: fix the login flow'],
+  ['name: build-app', 'name: build-app'],
+  ['open https://github.com/org/repo/pull/12', 'open https://github.com/org/repo/pull/12'],
+  ['ssh://git@host.io/repo', 'ssh://git@host.io/repo'],
+  ['the Bearer scheme', 'the Bearer scheme'],
+  ['task-list risk-free', 'task-list risk-free'],
+]
+
+// Long runs of secret-word text once took seconds; each must come back unchanged and fast.
+for (const unit of ['key-', 'keykey', '"key', '--key', 'key_']) {
+  test(`scrubSecrets stays fast on ${unit} repeated`, async () => {
+    const s = unit.repeat(5000)
+    const t = performance.now()
+    expect(scrubSecrets(s)).toBe(s)
+    expect(performance.now() - t).toBeLessThan(200)
+  })
+}
+
+for (const [input, want] of SCRUB_CASES) {
+  test(`scrubSecrets: ${input}`, async () => {
+    expect(scrubSecrets(input)).toBe(want)
+  })
+}
+
 test('sanitize, clip and xmlEscape', async () => {
   expect(sanitize('  a\n\tb  \u0000c\u009fd‮E⁧ ')).toBe('a b cdE')
   expect(clip('abcdef', 4)).toBe('abc…')
